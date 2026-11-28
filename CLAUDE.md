@@ -45,10 +45,14 @@ images:
   `syncthing` profile, which prod's `.env` turns on with `COMPOSE_PROFILES=syncthing`. Setup and pairing steps are
   in [docs/leaderboards-syncthing.md](docs/leaderboards-syncthing.md).
 
-  **Gotcha:** the folder's `.stignore` (`!*.html`, `*`) is a top-level `configs:` entry with inline
+  **Gotcha:** the folder's `.stignore` (`*.html/**`, `!*.html`, `*`) is a top-level `configs:` entry with inline
   `content:`, not a file in the repo, because deploy copies only `docker-compose.yml` to the server.
   Compose copies it into the container (not a bind mount) at `leaderboards/.stignore`, root-owned 0444,
-  on each container creation, so GUI edits to ignore patterns don't survive a recreate.
+  on each container creation, so GUI edits to ignore patterns don't survive a recreate. Syncthing
+  expands `!*.html` to also include `*.html/**`, i.e. everything under a directory named `x.html`, so
+  `*.html/**` must come first (first match wins). Check what Syncthing loaded with
+  `/rest/db/ignores?folder=<id>` (its `expanded` list), and which files a pattern set admits with
+  `/rest/db/browse` after a scan.
 
   **Gotcha:** Compose interpolates the whole file before applying profiles, so a `${VAR:?}` in the
   `syncthing` service fails `docker compose` on sandbox, where the profile is off and the variables

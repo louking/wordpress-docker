@@ -11,7 +11,17 @@ WordPress serves read-only at `/wp-content/leaderboards/`. See
 - Only the sync port (22000 TCP, and UDP for QUIC) is published. Local discovery (21027) is not.
 - The GUI is published on the server's 127.0.0.1 only, and has a user and password.
 - Syncthing runs as a dedicated non-root user that owns `leaderboards/` and nothing else.
-- The folder's `.stignore` accepts only `*.html`. It is defined in `docker-compose.yml` (`configs:`),
+- The folder's `.stignore` accepts only `*.html` files:
+
+  ```
+  *.html/**
+  !*.html
+  *
+  ```
+
+  Syncthing uses the first pattern that matches, and expands `!*.html` to include everything under a
+  directory named `*.html` (e.g. `x.html/evil.php`), so the first line ignores those contents. Empty
+  `*.html` directories and symlinks named `*.html` still sync. It is defined in `docker-compose.yml` (`configs:`),
   because deploy copies only that file to the server. Compose copies it into `leaderboards/.stignore`,
   owned by root and read-only, each time the container is created. Ignore patterns are local, so the
   sender can't change them. Edits made in the GUI are lost at the next container recreation.
@@ -53,18 +63,24 @@ Then deploy as usual (`fab -H <target-host> deploy prod`).
 
 ## Server Syncthing setup
 
-Open an SSH tunnel to the GUI and browse to `http://localhost:8384`:
+Open an SSH tunnel to the GUI and browse to `http://localhost:18384`:
 
 ```
-ssh -L 8384:127.0.0.1:8384 <user>@<target-host>
+ssh -i <key-file> -N -L 18384:127.0.0.1:8384 <user>@<target-host>
 ```
+
+The local port is 18384 because a PC running its own Syncthing already uses 8384. `-N` opens the
+tunnel without a shell; Ctrl+C closes it. The key must be in OpenSSH format, not PuTTY's `.ppk`.
 
 1. Decline anonymous usage reporting.
 2. **Settings > GUI:** set the GUI user and password. Do this first.
 3. **Settings > Connections:** turn off Global Discovery, Local Discovery, Enable Relaying and Enable NAT
    traversal. Set Sync Protocol Listen Addresses to `tcp://:22000, quic://:22000`. On first start
    Syncthing uses its defaults, so it contacts the public discovery servers and joins a relay until this
-   is saved.
+   is saved. Then run `docker compose restart syncthing`: on save, the new QUIC listener can fail with
+   "address already in use" while the old one still holds UDP 22000. After the restart,
+   `docker compose logs --since 1m syncthing` should show TCP and QUIC listeners on 22000 and no relay
+   or discovery lines.
 4. **Actions > Show ID:** note the server's device ID for the laptop.
 5. **Add Remote Device:** paste the RDS laptop's device ID by hand. Leave addresses as `dynamic`, since
    the laptop connects to the server, not the other way. On the Sharing tab, keep **Introducer** and
@@ -75,7 +91,14 @@ ssh -L 8384:127.0.0.1:8384 <user>@<target-host>
    - Sharing: the RDS laptop only
    - Advanced > Folder Type: **Receive Only**
 
-   The Ignore Patterns tab should show `!*.html` and `*`.
+   The Ignore Patterns tab, active only when editing a folder that already exists, should show the
+   three patterns above. Don't edit them there.
+
+   The Folder Path is the path inside the container, not the host path to `leaderboards/`. Syncthing
+   can't change a folder's path afterwards, so a wrong path means removing the folder and adding it
+   again. On the Sharing tab, leave the laptop's Encryption Password empty: a browser can autofill the
+   GUI password there, and then the folder fails with "remote expects to exchange plain data, but
+   local data is encrypted".
 
 Deletes propagate from the laptop: if RDS clears its folder, the leaderboards on the site go away too. To
 keep files the laptop deletes, turn on the folder's `ignoreDelete` option (**Actions > Advanced**, under
@@ -88,9 +111,11 @@ Items. **Revert Local Changes** would delete them.
 
 1. **Add Remote Device:** paste the server's device ID. Under Advanced, set Addresses to
    `tcp://<host>:22000`. Keep Introducer and Auto Accept off.
-2. **Settings > Connections:** Global Discovery and Enable Relaying off, as the admin guide already
-   recommends.
-3. Share the folder RDS writes leaderboards to with the server, Folder Type **Send Only**.
+
+   The static address is all the laptop needs to reach the server, so its own Global Discovery and
+   Relaying settings don't matter here. Leave them on if the laptop needs them for other devices. The
+   server has both off, so it accepts only direct connections on 22000.
+2. Share the folder RDS writes leaderboards to with the server, Folder Type **Send Only**.
 
 ## Check
 

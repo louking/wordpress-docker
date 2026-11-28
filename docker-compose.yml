@@ -137,8 +137,11 @@ volumes:
 configs:
   # .stignore for the leaderboards folder: accept only leaderboard HTML files
   # defined here because deploy copies only docker-compose.yml to the server
+  # first match wins; syncthing expands !*.html to include everything under a
+  # directory named *.html, so ignore those contents first
   leaderboards-stignore:
     content: |
+      *.html/**
       !*.html
       *
 
