@@ -1,0 +1,93 @@
+# Leaderboards via Syncthing
+
+RaceDay Scoring (RDS) on the race laptop writes leaderboard HTML files to a Syncthing folder shared
+Send Only. The `syncthing` service in this stack receives them Receive Only into `leaderboards/`, which
+WordPress serves read-only at `/wp-content/leaderboards/`. See
+[louking/wordpress-docker#4](https://github.com/louking/wordpress-docker/issues/4) and
+[louking/tm-csv-connector#174](https://github.com/louking/tm-csv-connector/issues/174).
+
+## What protects the site
+
+- Only the sync port (22000 TCP, and UDP for QUIC) is published. Local discovery (21027) is not.
+- The GUI is published on the server's 127.0.0.1 only, and has a user and password.
+- Syncthing runs as a dedicated non-root user that owns `leaderboards/` and nothing else.
+- The folder's `.stignore` accepts only `*.html`. It is defined in `docker-compose.yml` (`configs:`),
+  because deploy copies only that file to the server. Compose copies it into `leaderboards/.stignore`,
+  owned by root and read-only, each time the container is created. Ignore patterns are local, so the
+  sender can't change them. Edits made in the GUI are lost at the next container recreation.
+- Apache doesn't run PHP, read `.htaccess` or follow symlinks in `wp-content/leaderboards`
+  ([wordpress/zz-leaderboards-apache.conf](../wordpress/zz-leaderboards-apache.conf)). Syncthing syncs
+  symlinks, and a symlink named `*.html` passes the `.stignore`.
+
+Docker-published ports bypass firewalld, since Docker's firewalld integration puts them in its own
+`docker` zone. A source-address restriction on 22000 would need a rule in the `DOCKER-USER` chain, not a
+firewalld zone rule. The race hotspot's public address changes with the carrier, so a restriction may not
+be practical.
+
+## Before deploy
+
+1. On the server, create a system user for Syncthing with no login and no home directory, e.g.
+   `sudo useradd --system --no-create-home --shell /usr/sbin/nologin syncthing-lb`.
+2. In the deploy directory, give it `leaderboards/`:
+   `sudo chown -R syncthing-lb:syncthing-lb leaderboards && sudo chmod 755 leaderboards`.
+   WordPress (`www-data`) only needs to read it.
+3. Add to the server's `.env`, and to the repo's GitHub Actions environments:
+
+   ```
+   SYNCTHING_VER=2.1.7
+   SYNCTHING_PUID=<id -u syncthing-lb>
+   SYNCTHING_PGID=<id -g syncthing-lb>
+   SYNCTHING_GUI_PORT=8384
+   ```
+
+   Change `SYNCTHING_GUI_PORT` if 8384 is already in use on the server.
+4. Bump `APP_VER`, then build and push the images, since the WordPress image changed.
+
+Then deploy as usual (`fab -H <target-host> deploy prod`).
+
+## Server Syncthing setup
+
+Open an SSH tunnel to the GUI and browse to `http://localhost:8384`:
+
+```
+ssh -L 8384:127.0.0.1:8384 <user>@<target-host>
+```
+
+1. Decline anonymous usage reporting.
+2. **Settings > GUI:** set the GUI user and password. Do this first.
+3. **Settings > Connections:** turn off Global Discovery, Local Discovery, Enable Relaying and Enable NAT
+   traversal. Set Sync Protocol Listen Addresses to `tcp://:22000, quic://:22000`. On first start
+   Syncthing uses its defaults, so it contacts the public discovery servers and joins a relay until this
+   is saved.
+4. **Actions > Show ID:** note the server's device ID for the laptop.
+5. **Add Remote Device:** paste the RDS laptop's device ID by hand. Leave addresses as `dynamic`, since
+   the laptop connects to the server, not the other way. On the Sharing tab, keep **Introducer** and
+   **Auto Accept** off.
+6. Add the folder. Either accept the laptop's share offer when it appears, or use **Add Folder** with the
+   same Folder ID as on the laptop. Set:
+   - Folder Path: `/var/syncthing/leaderboards`
+   - Sharing: the RDS laptop only
+   - Advanced > Folder Type: **Receive Only**
+
+   The Ignore Patterns tab should show `!*.html` and `*`.
+
+Deletes propagate from the laptop: if RDS clears its folder, the leaderboards on the site go away too. To
+keep files the laptop deletes, turn on the folder's `ignoreDelete` option (**Actions > Advanced**, under
+the folder).
+
+Files already in `leaderboards/` before the first sync stay where they are and show as Locally Changed
+Items. **Revert Local Changes** would delete them.
+
+## Laptop Syncthing setup
+
+1. **Add Remote Device:** paste the server's device ID. Under Advanced, set Addresses to
+   `tcp://<host>:22000`. Keep Introducer and Auto Accept off.
+2. **Settings > Connections:** Global Discovery and Enable Relaying off, as the admin guide already
+   recommends.
+3. Share the folder RDS writes leaderboards to with the server, Folder Type **Send Only**.
+
+## Check
+
+Write or update a leaderboard in RDS. Within a few seconds it should appear at
+`https://<site>/wp-content/leaderboards/<file>.html`. On the server, `docker compose logs syncthing`
+shows a `Synced file` line for it.

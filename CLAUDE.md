@@ -11,8 +11,9 @@ and a Fabric-based deploy pipeline. Changes are almost always to Dockerfiles, `d
 
 ## Architecture
 
-Three services defined in [docker-compose.yml](docker-compose.yml), all built from local Dockerfiles and
-published to Docker Hub as `louking/${APP_NAME}-*`:
+Four services defined in [docker-compose.yml](docker-compose.yml). `wordpress` and `crond` are built from
+local Dockerfiles and published to Docker Hub as `louking/${APP_NAME}-*`; `db` and `syncthing` use stock
+images:
 
 - **wordpress** — [wordpress/Dockerfile](wordpress/Dockerfile) extends the official
   `wordpress:${WORDPRESS_VER}-php${PHP_VER}-apache` image, adds vim/bash, and copies in PHP config
@@ -25,13 +26,34 @@ published to Docker Hub as `louking/${APP_NAME}-*`:
   `zz-upload-max-filesize.ini` does **not** match and is silently excluded from the image — no build
   error, the setting just never takes effect. New `.ini` files must be named to end in `php.ini`, or the
   glob in the Dockerfile must be widened (e.g. to `zz-*.ini`).
+
+  [wordpress/zz-leaderboards-apache.conf](wordpress/zz-leaderboards-apache.conf) turns off PHP,
+  `.htaccess` and symlink following for `wp-content/leaderboards`, because Syncthing fills that folder
+  from an outside device. Its `Options -FollowSymLinks` also needs `RewriteEngine Off` there: mod_rewrite
+  returns 403 for every request in a directory without FollowSymLinks, so WordPress's root `.htaccess`
+  rules would block the leaderboards.
 - **db** — stock `mysql:${MYSQL_VER}`, `mysql_native_password` auth, binlogs capped at 3 days
   (`--binlog_expire_logs_seconds=259200`) to prevent unbounded binlog growth.
 - **crond** — [crond/Dockerfile](crond/Dockerfile), Alpine + `mysql-client` + busybox crond, running
   [crond/cronjobs](crond/cronjobs) as root. Currently does scheduled `mariadb-dump` backups
   (`--default-character-set=latin1`, gzipped) to a host-mounted backup folder.
 
-All three share DB credentials via Docker **secrets** (`config/db/root-password.txt`,
+- **syncthing** — stock `syncthing/syncthing:${SYNCTHING_VER}`, receives RaceDay Scoring leaderboard
+  files into `leaderboards/` as a Receive Only folder (louking/wordpress-docker#4). Publishes only 22000
+  (tcp/udp); GUI on host `127.0.0.1:${SYNCTHING_GUI_PORT}` only. Runs as `SYNCTHING_PUID`/`PGID`, a
+  dedicated host user that owns `leaderboards/`. Own network, no DB access. Setup and pairing steps are
+  in [docs/leaderboards-syncthing.md](docs/leaderboards-syncthing.md).
+
+  **Gotcha:** the folder's `.stignore` (`!*.html`, `*`) is a top-level `configs:` entry with inline
+  `content:`, not a file in the repo, because deploy copies only `docker-compose.yml` to the server.
+  Compose copies it into the container (not a bind mount) at `leaderboards/.stignore`, root-owned 0444,
+  on each container creation, so GUI edits to ignore patterns don't survive a recreate.
+
+  **Gotcha:** the image sets `STGUIADDRESS`, so `syncthing cli` inside the container fails with "Both
+  --gui-address and --gui-apikey should be specified". Run it as
+  `docker compose exec -u <PUID> syncthing env -u STGUIADDRESS syncthing cli ...`.
+
+The `wordpress`, `db` and `crond` services share DB credentials via Docker **secrets** (`config/db/root-password.txt`,
 `config/db/appdb-password.txt` — gitignored, must exist locally before `docker compose up`) rather than
 plaintext env vars.
 
@@ -52,7 +74,8 @@ match.
 ## Configuration
 
 - **.env** (gitignored, must be created locally) pins image versions (`WORDPRESS_VER`, `PHP_VER`,
-  `MYSQL_VER`, `ALPINE_VER`), `APP_PORT`, `APP_VER` (the semver tag pushed for the app images — see
+  `MYSQL_VER`, `ALPINE_VER`, `SYNCTHING_VER`), `SYNCTHING_PUID`/`SYNCTHING_PGID`/`SYNCTHING_GUI_PORT`,
+  `APP_PORT`, `APP_VER` (the semver tag pushed for the app images — see
   packaging.python.org semver guidance linked inline), host paths for log/backup volumes
   (`VAR_LOG_HOST`, `BACKUP_FOLDER_HOST`), and the `PROD`/`SANDBOX`/`DEV` flags described above. Keep it in
   sync with the equivalent values under the repo's GitHub Actions environments settings (see comment at

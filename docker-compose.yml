@@ -85,9 +85,58 @@ services:
     # use this to debug
     # command: ["crond", "-f", "-d", "8", "-l", "2", "-L", "/dev/stdout"]
 
+  # receives RaceDay Scoring leaderboard files into ./leaderboards (Receive Only folder)
+  # see louking/wordpress-docker#4
+  syncthing:
+    image: syncthing/syncthing:${SYNCTHING_VER:?set SYNCTHING_VER in .env}
+    hostname: leaderboards
+    restart: always
+    ports:
+      # sync protocol only (TCP, and UDP for QUIC); 21027 (local discovery) is not published
+      - 22000:22000/tcp
+      - 22000:22000/udp
+      # GUI on the host's loopback only, reach it with an SSH tunnel
+      - 127.0.0.1:${SYNCTHING_GUI_PORT:?set SYNCTHING_GUI_PORT in .env}:8384
+    networks:
+      - syncthing-network
+    volumes:
+      # config, keys (device ID) and database
+      - syncthing:/var/syncthing
+      # PUID must own this folder; wordpress mounts it read-only
+      - ./leaderboards:/var/syncthing/leaderboards
+    configs:
+      # ignore patterns are local, so the sender can't change them
+      - source: leaderboards-stignore
+        target: /var/syncthing/leaderboards/.stignore
+    environment:
+      TZ: ${TZ}
+      # the entrypoint starts as root, chowns /var/syncthing, then drops to PUID:PGID
+      PUID: ${SYNCTHING_PUID:?set SYNCTHING_PUID in .env}
+      PGID: ${SYNCTHING_PGID:?set SYNCTHING_PGID in .env}
+      # files must stay readable by wordpress (www-data)
+      UMASK: "022"
+    cap_drop:
+      - ALL
+    cap_add:
+      # needed only by the entrypoint before it drops to PUID:PGID
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   db:
   wordpress:
+  syncthing:
+
+configs:
+  # .stignore for the leaderboards folder: accept only leaderboard HTML files
+  # defined here because deploy copies only docker-compose.yml to the server
+  leaderboards-stignore:
+    content: |
+      !*.html
+      *
 
 secrets:
   root-password:
@@ -98,3 +147,4 @@ secrets:
 networks:
   backend-network:
   frontend-network:
+  syncthing-network:
