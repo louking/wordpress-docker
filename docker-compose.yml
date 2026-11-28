@@ -88,7 +88,10 @@ services:
   # receives RaceDay Scoring leaderboard files into ./leaderboards (Receive Only folder)
   # see louking/wordpress-docker#4
   syncthing:
-    image: syncthing/syncthing:${SYNCTHING_VER:?set SYNCTHING_VER in .env}
+    # only runs where .env sets COMPOSE_PROFILES=syncthing (prod; not sandbox)
+    profiles:
+      - syncthing
+    image: syncthing/syncthing:${SYNCTHING_VER:-}
     hostname: leaderboards
     restart: always
     ports:
@@ -96,7 +99,7 @@ services:
       - 22000:22000/tcp
       - 22000:22000/udp
       # GUI on the host's loopback only, reach it with an SSH tunnel
-      - 127.0.0.1:${SYNCTHING_GUI_PORT:?set SYNCTHING_GUI_PORT in .env}:8384
+      - 127.0.0.1:${SYNCTHING_GUI_PORT:-8384}:8384
     networks:
       - syncthing-network
     volumes:
@@ -111,8 +114,9 @@ services:
     environment:
       TZ: ${TZ}
       # the entrypoint starts as root, chowns /var/syncthing, then drops to PUID:PGID
-      PUID: ${SYNCTHING_PUID:?set SYNCTHING_PUID in .env}
-      PGID: ${SYNCTHING_PGID:?set SYNCTHING_PGID in .env}
+      # defaults to nobody (65534), which can't write leaderboards/, if .env doesn't set them
+      PUID: ${SYNCTHING_PUID:-65534}
+      PGID: ${SYNCTHING_PGID:-65534}
       # files must stay readable by wordpress (www-data)
       UMASK: "022"
     cap_drop:

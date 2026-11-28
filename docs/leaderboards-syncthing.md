@@ -26,21 +26,27 @@ be practical.
 
 ## Before deploy
 
+Syncthing runs only on prod. The service is in the `syncthing` Compose profile, which prod's `.env` turns
+on with `COMPOSE_PROFILES=syncthing`. Sandbox's `.env` doesn't set it, so `docker compose pull` and
+`up -d` skip the service there, and sandbox needs none of the steps below.
+
 1. On the server, create a system user for Syncthing with no login and no home directory, e.g.
    `sudo useradd --system --no-create-home --shell /usr/sbin/nologin syncthing-lb`.
 2. In the deploy directory, give it `leaderboards/`:
    `sudo chown -R syncthing-lb:syncthing-lb leaderboards && sudo chmod 755 leaderboards`.
    WordPress (`www-data`) only needs to read it.
-3. Add to the server's `.env`, and to the repo's GitHub Actions environments:
+3. Add to the server's prod `.env`, and to the repo's GitHub Actions prod environment:
 
    ```
    SYNCTHING_VER=2.1.7
    SYNCTHING_PUID=<id -u syncthing-lb>
    SYNCTHING_PGID=<id -g syncthing-lb>
    SYNCTHING_GUI_PORT=8384
+   COMPOSE_PROFILES=syncthing
    ```
 
-   Change `SYNCTHING_GUI_PORT` if 8384 is already in use on the server.
+   Change `SYNCTHING_GUI_PORT` if 8384 is already in use on the server. If `SYNCTHING_PUID`/`PGID` are
+   missing, Syncthing runs as `nobody` (65534) and can't write `leaderboards/`.
 4. Bump `APP_VER`, then build and push the images, since the WordPress image changed.
 
 Then deploy as usual (`fab -H <target-host> deploy prod`).

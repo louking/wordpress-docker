@@ -41,13 +41,19 @@ images:
 - **syncthing** — stock `syncthing/syncthing:${SYNCTHING_VER}`, receives RaceDay Scoring leaderboard
   files into `leaderboards/` as a Receive Only folder (louking/wordpress-docker#4). Publishes only 22000
   (tcp/udp); GUI on host `127.0.0.1:${SYNCTHING_GUI_PORT}` only. Runs as `SYNCTHING_PUID`/`PGID`, a
-  dedicated host user that owns `leaderboards/`. Own network, no DB access. Setup and pairing steps are
+  dedicated host user that owns `leaderboards/`. Own network, no DB access. Prod only: it's in the
+  `syncthing` profile, which prod's `.env` turns on with `COMPOSE_PROFILES=syncthing`. Setup and pairing steps are
   in [docs/leaderboards-syncthing.md](docs/leaderboards-syncthing.md).
 
   **Gotcha:** the folder's `.stignore` (`!*.html`, `*`) is a top-level `configs:` entry with inline
   `content:`, not a file in the repo, because deploy copies only `docker-compose.yml` to the server.
   Compose copies it into the container (not a bind mount) at `leaderboards/.stignore`, root-owned 0444,
   on each container creation, so GUI edits to ignore patterns don't survive a recreate.
+
+  **Gotcha:** Compose interpolates the whole file before applying profiles, so a `${VAR:?}` in the
+  `syncthing` service fails `docker compose` on sandbox, where the profile is off and the variables
+  aren't set. Its variables use `:-` defaults instead, chosen to fail safe on prod: PUID/PGID default to
+  65534 (`nobody`), which can't write `leaderboards/`.
 
   **Gotcha:** the image sets `STGUIADDRESS`, so `syncthing cli` inside the container fails with "Both
   --gui-address and --gui-apikey should be specified". Run it as
@@ -74,7 +80,7 @@ match.
 ## Configuration
 
 - **.env** (gitignored, must be created locally) pins image versions (`WORDPRESS_VER`, `PHP_VER`,
-  `MYSQL_VER`, `ALPINE_VER`, `SYNCTHING_VER`), `SYNCTHING_PUID`/`SYNCTHING_PGID`/`SYNCTHING_GUI_PORT`,
+  `MYSQL_VER`, `ALPINE_VER`, `SYNCTHING_VER`), `SYNCTHING_PUID`/`SYNCTHING_PGID`/`SYNCTHING_GUI_PORT`/`COMPOSE_PROFILES` (prod only),
   `APP_PORT`, `APP_VER` (the semver tag pushed for the app images — see
   packaging.python.org semver guidance linked inline), host paths for log/backup volumes
   (`VAR_LOG_HOST`, `BACKUP_FOLDER_HOST`), and the `PROD`/`SANDBOX`/`DEV` flags described above. Keep it in
