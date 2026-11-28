@@ -21,7 +21,11 @@ WordPress serves read-only at `/wp-content/leaderboards/`. See
 
   Syncthing uses the first pattern that matches, and expands `!*.html` to include everything under a
   directory named `*.html` (e.g. `x.html/evil.php`), so the first line ignores those contents. Empty
-  `*.html` directories and symlinks named `*.html` still sync. It is defined in `docker-compose.yml` (`configs:`),
+  `*.html` directories and symlinks named `*.html` still sync.
+
+  After changing the patterns in `docker-compose.yml` and deploying, run
+  `docker compose up -d --force-recreate syncthing`. Compose doesn't recreate the container when only a
+  config's content changes, so the old `.stignore` would stay. It is defined in `docker-compose.yml` (`configs:`),
   because deploy copies only that file to the server. Compose copies it into `leaderboards/.stignore`,
   owned by root and read-only, each time the container is created. Ignore patterns are local, so the
   sender can't change them. Edits made in the GUI are lost at the next container recreation.
