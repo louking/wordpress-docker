@@ -76,6 +76,19 @@ ssh -i <key-file> -N -L 18384:127.0.0.1:8384 <user>@<target-host>
 The local port is 18384 because a PC running its own Syncthing already uses 8384. `-N` opens the
 tunnel without a shell; Ctrl+C closes it. The key must be in OpenSSH format, not PuTTY's `.ppk`.
 
+With PuTTY, use the `.ppk` key:
+
+- **Session:** Host Name `<user>@<target-host>`.
+- **Connection > SSH > Auth > Credentials:** set the private key file.
+- **Connection > SSH > Tunnels:** Source port `18384`, Destination `127.0.0.1:8384`, Local, then
+  **Add**. Leave "Local ports accept connections from other hosts" off.
+- Optionally, **Connection > SSH:** check "Don't start a shell or command at all", the same as `-N`.
+
+Save the session to reuse it. The tunnel stays open while the PuTTY window does. From a command prompt,
+`plink -i <key-file>.ppk -N -L 18384:127.0.0.1:8384 <user>@<target-host>` does the same. Use
+`127.0.0.1` as the destination, not `localhost`, which the server may resolve to `::1`. The GUI is
+published on IPv4 only.
+
 1. Decline anonymous usage reporting.
 2. **Settings > GUI:** set the GUI user and password. Do this first.
 3. **Settings > Connections:** turn off Global Discovery, Local Discovery, Enable Relaying and Enable NAT
