@@ -134,6 +134,33 @@ Items. **Revert Local Changes** would delete them.
    server has both off, so it accepts only direct connections on 22000.
 2. Share the folder RDS writes leaderboards to with the server, Folder Type **Send Only**.
 
+## Race-day access from the laptop
+
+To troubleshoot the connection at a race, open the server's GUI from the RDS laptop over a tunnel. Give
+the laptop its own SSH key, limited to that tunnel. The laptop leaves home and other people use it, so
+don't put the deploy account's normal key on it: that account can run Docker, which is equivalent to
+root on the server. The GUI covers most race-day checks: device and folder status, **Actions > Logs** and
+**Actions > Restart**.
+
+1. On the laptop, in PuTTYgen, generate an EdDSA (Ed25519) key with a comment like `rds-laptop` and a
+   passphrase. Save the private key as a `.ppk`.
+2. On the server, add the text from PuTTYgen's "Public key for pasting into OpenSSH authorized_keys file"
+   box to the deploy account's `~/.ssh/authorized_keys`, with these options in front of it:
+
+   ```
+   restrict,port-forwarding,permitopen="127.0.0.1:8384",command="/bin/false" ssh-ed25519 AAAA... rds-laptop
+   ```
+
+   The key can then forward only to the GUI port. It gets no shell, no commands and no other forwarding.
+3. Set up a PuTTY session on the laptop as in [Server Syncthing setup](#server-syncthing-setup), using
+   this key. "Don't start a shell or command at all" must be checked. Without it, the forced
+   `/bin/false` runs and the session closes at once.
+4. Before the race, connect through the race hotspot and open `http://localhost:18384`. This confirms
+   the carrier lets SSH through, not just 22000.
+
+Whoever uses the GUI on race day also needs the GUI user and password. To revoke the laptop's access,
+delete its line from `authorized_keys`.
+
 ## Check
 
 Write or update a leaderboard in RDS. Within a few seconds it should appear at
