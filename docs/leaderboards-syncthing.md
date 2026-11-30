@@ -161,6 +161,11 @@ root on the server. The GUI covers most race-day checks: device and folder statu
 Whoever uses the GUI on race day also needs the GUI user and password. To revoke the laptop's access,
 delete its line from `authorized_keys`.
 
+After the laptop switches to the race hotspot, its Syncthing can show every device as disconnected for a
+few minutes before it reconnects on its own. A file in the laptop's folder that the server ignores, such
+as a `.txt`, keeps the server's completion on the laptop below 100%, even at 0%, while the `.html`
+files still sync. Remove the file, or check that the `.html` files on the site are current.
+
 ## Check
 
 Write or update a leaderboard in RDS. Within a few seconds it should appear at
